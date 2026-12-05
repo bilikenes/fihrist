@@ -237,6 +237,8 @@ mod tests {
         let base = std::env::temp_dir().join(format!("fihrist-journal-{}", std::process::id()));
         fs::remove_dir_all(&base).ok();
         fs::create_dir_all(base.join("eski")).unwrap();
+        // The journal reports long names; the temp folder may be given in 8.3 form (RUNNER~1).
+        let base = PathBuf::from(fs::canonicalize(&base).unwrap().to_str().unwrap().trim_start_matches(r"\\?\"));
         let root = PathBuf::from(&base.to_str().unwrap()[..3]);
         let Some(start) = position(&root) else {
             eprintln!("no change journal on {}; skipped", root.display());
