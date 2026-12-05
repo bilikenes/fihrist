@@ -12,7 +12,7 @@ import './styles/copy-feedback.css'
 type SearchResult = { name: string; path: string; isFolder: boolean }
 type SearchPage = { items: SearchResult[]; total: number }
 type DisplayedPage = SearchPage & { query: string; page: number }
-type EngineState = 'checking' | 'ready' | 'unavailable' | 'sdk_error'
+type EngineStatus = { ready: boolean; scanning: boolean; items: number }
 type MenuPosition = { x: number; y: number; anchored?: boolean; upperY?: number }
 type ResultMenu = { item: SearchResult; position: MenuPosition; anchor: HTMLElement }
 type CopyField = 'name' | 'path'
@@ -24,17 +24,21 @@ const pageSize = 60
 const searchDelay = 300
 const numberFormat = new Intl.NumberFormat('tr-TR')
 const errors: Record<string, string> = {
-  engine_unavailable: 'Everything’i açıp tekrar dene.',
-  sdk_unavailable: 'Everything SDK dosyasına erişilemedi. Uygulama dosyalarının birlikte bulunduğunu kontrol et.',
   invalid_query: 'Arama ifadesi çok uzun veya geçersiz bir karakter içeriyor.',
   query_failed: 'Sorgu tamamlanamadı. Tekrar dene.',
 }
 
-const engineLabels: Record<EngineState, string> = {
-  checking: 'Bağlanıyor',
-  ready: 'Everything bağlı',
-  unavailable: 'Everything kapalı',
-  sdk_error: 'SDK erişilemiyor',
+function engineState(status: EngineStatus | null) {
+  if (!status) return 'checking'
+  if (!status.ready) return 'indexing'
+  return status.scanning ? 'refreshing' : 'ready'
+}
+
+function engineLabel(status: EngineStatus | null) {
+  if (!status) return 'Başlatılıyor'
+  const items = numberFormat.format(status.items)
+  if (!status.ready) return `İndeksleniyor · ${items}`
+  return status.scanning ? `Güncelleniyor · ${items} öğe` : `${items} öğe`
 }
 
 function errorMessage(error: unknown) {
@@ -185,7 +189,8 @@ export function App() {
   const [result, setResult] = useState<DisplayedPage | null>(null)
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [keyboardFocus, setKeyboardFocus] = useState(false)
-  const [engine, setEngine] = useState<EngineState>('checking')
+  const [engine, setEngine] = useState<EngineStatus | null>(null)
+  const [waitingForIndex, setWaitingForIndex] = useState(false)
   const [retry, setRetry] = useState(0)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -205,16 +210,37 @@ export function App() {
   const totalPages = Math.ceil((result?.total ?? 0) / pageSize)
 
   useEffect(() => {
-    if (hasQuery) return
+    if (!inTauri) return
+    let timer: number | undefined
     let current = true
-    invoke('engine_status').then(
-      () => { if (current) setEngine('ready') },
-      error => {
-        if (current) setEngine(error === 'sdk_unavailable' ? 'sdk_error' : 'unavailable')
-      },
-    )
-    return () => { current = false }
-  }, [hasQuery, retry])
+    async function poll() {
+      let busy = true
+      try {
+        const status = await invoke<EngineStatus>('engine_status')
+        if (!current) return
+        setEngine(status)
+        busy = !status.ready || status.scanning
+      } catch {
+        // Keep the last known status and try again.
+      }
+      if (current) timer = window.setTimeout(poll, busy ? 1000 : 5000)
+    }
+    void poll()
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!engine?.ready || !waitingForIndex) return
+    setWaitingForIndex(false)
+    if (hasQuery) {
+      generation.current += 1
+      setPending(true)
+      setRetry(value => value + 1)
+    }
+  }, [engine?.ready, hasQuery, waitingForIndex])
 
   useEffect(() => {
     if (!hasQuery) return
@@ -230,16 +256,19 @@ export function App() {
         }
         const searchChanged = displayedQuery.current !== query
         displayedQuery.current = query
-        setEngine('ready')
         setResult({ ...data, query, page })
         setSelectedPath(previous => data.items.some(item => item.path === previous) ? previous : null)
         if (searchChanged) setKeyboardFocus(false)
         setPending(false)
       } catch (error) {
         if (!current || generation.current !== request) return
-        if (error === 'engine_unavailable') setEngine('unavailable')
-        if (error === 'sdk_unavailable') setEngine('sdk_error')
-        setSearchError(errorMessage(error))
+        if (error === 'indexing') {
+          displayedQuery.current = query
+          setResult(null)
+          setWaitingForIndex(true)
+        } else {
+          setSearchError(errorMessage(error))
+        }
         setPending(false)
       }
     }, displayedQuery.current === query ? 0 : searchDelay)
@@ -286,7 +315,6 @@ export function App() {
 
   function retrySearch() {
     prepareRequest(hasQuery)
-    if (!hasQuery) setEngine('checking')
     setRetry(value => value + 1)
     focusSearch()
   }
@@ -370,8 +398,8 @@ export function App() {
   const updater = useUpdater(inTauri)
   const updateText = updateLabel(updater.state)
 
-  const visibleError = searchError ?? (!hasQuery && engine === 'unavailable' ? errors.engine_unavailable : null)
-    ?? (!hasQuery && engine === 'sdk_error' ? errors.sdk_unavailable : null)
+  const visibleError = searchError
+  const indexing = hasQuery && waitingForIndex && !pending
 
   return (
     <>
@@ -389,8 +417,8 @@ export function App() {
               {updater.state.kind === 'available' ? `Güncelle · ${updater.state.version}` : updateText}
             </Button>
           )}
-          <span className="engine-status" data-engine={engine} role="status">
-            <span aria-hidden="true" />{engineLabels[engine]}
+          <span className="engine-status" data-engine={engineState(engine)} role="status">
+            <span aria-hidden="true" />{engineLabel(engine)}
           </span>
         </div>
       </header>
@@ -416,7 +444,13 @@ export function App() {
           <span role="status">{pending ? 'Aranıyor…' : result && !visibleError ? `${numberFormat.format(result.total)} sonuç` : ''}</span>
         </div>
         {actionError && <InlineAlert title={actionError} tone="error" onDismiss={() => setActionError(null)} />}
-        {visibleError ? (
+        {indexing ? (
+          <div className="results-state">
+            <EmptyState title="Dosyalar indeksleniyor"
+              description="İlk tarama birkaç dakika sürebilir. Bitince arama kendiliğinden yapılacak."
+              icon={<Search size={22} />} />
+          </div>
+        ) : visibleError ? (
           <div className="results-state">
             <InlineAlert title="Arama yapılamadı" description={visibleError} tone="error" />
             <Button onClick={retrySearch}>Tekrar dene</Button>

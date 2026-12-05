@@ -34,7 +34,6 @@
       "icons/icon.ico"
     ],
     "resources": [
-      "resources/*",
       "../THIRD_PARTY_NOTICES.md"
     ],
     "createUpdaterArtifacts": true,

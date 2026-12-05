@@ -1,24 +1,24 @@
-mod everything;
+mod engine;
+mod index;
+mod query;
 mod windows_shell;
 
-use everything::{DLL_NAME, Everything, SearchError, SearchPage};
-#[cfg(debug_assertions)]
-use std::path::Path;
+use engine::{Engine, EngineStatus, SearchError, SearchPage};
 use std::sync::Arc;
-use tauri::{Manager, State, WebviewWindow, path::BaseDirectory};
+use tauri::{Manager, State, WebviewWindow};
 use windows::Win32::Foundation::HWND;
 
 #[tauri::command]
-async fn engine_status(engine: State<'_, Arc<Everything>>) -> Result<(), SearchError> {
+async fn engine_status(engine: State<'_, Arc<Engine>>) -> Result<EngineStatus, ()> {
     let engine = Arc::clone(engine.inner());
-    tauri::async_runtime::spawn_blocking(move || engine.ready())
+    tauri::async_runtime::spawn_blocking(move || engine.status())
         .await
-        .map_err(|_| SearchError::QueryFailed)?
+        .map_err(|_| ())
 }
 
 #[tauri::command]
 async fn search(
-    engine: State<'_, Arc<Everything>>,
+    engine: State<'_, Arc<Engine>>,
     query: String,
     offset: u32,
     limit: u32,
@@ -68,18 +68,8 @@ pub fn run() {
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            let dll = app
-                .path()
-                .resolve(format!("resources/{DLL_NAME}"), BaseDirectory::Resource)?;
-            #[cfg(debug_assertions)]
-            let dll = if dll.exists() {
-                dll
-            } else {
-                Path::new(env!("CARGO_MANIFEST_DIR"))
-                    .join("resources")
-                    .join(DLL_NAME)
-            };
-            app.manage(Arc::new(Everything::new(&dll)));
+            let cache = app.path().app_local_data_dir()?.join("index.bin");
+            app.manage(Engine::start(cache));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

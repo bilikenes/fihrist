@@ -45,8 +45,10 @@
   background: #a0a0a0;
 }
 .engine-status[data-engine='ready'] > span { background: #75f29b; }
-.engine-status[data-engine='unavailable'] > span { background: #ffca58; }
-.engine-status[data-engine='sdk_error'] > span { background: #ff8589; }
+.engine-status[data-engine='refreshing'] > span { background: #75f29b; animation: engine-pulse 1.2s ease-in-out infinite; }
+.engine-status[data-engine='indexing'] > span { background: #ffca58; animation: engine-pulse 1.2s ease-in-out infinite; }
+@keyframes engine-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .engine-status > span { animation: none !important; } }
 .search-box { position: relative; }
 .search-box .mf-field-label {
   position: absolute;
