@@ -1,15 +1,45 @@
+/// Startup timing notes on stderr: always in development builds, and in release builds when
+/// `FIHRIST_TRACE` is set.
+macro_rules! trace {
+    ($($arg:tt)*) => {
+        if $crate::tracing() {
+            eprintln!("[fihrist {:>7.3}s] {}", $crate::uptime().as_secs_f64(), format!($($arg)*));
+        }
+    };
+}
+
 mod engine;
 mod index;
 mod query;
+mod journal;
 mod windows_shell;
 
 use engine::{Engine, EngineStatus, SearchError, SearchPage};
-use std::sync::Arc;
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
+use std::time::{Duration, Instant};
 use tauri::{Manager, State, WebviewWindow};
+
+static STARTED: OnceLock<Instant> = OnceLock::new();
+
+fn uptime() -> Duration {
+    STARTED.get_or_init(Instant::now).elapsed()
+}
+
+fn tracing() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| cfg!(debug_assertions) || std::env::var_os("FIHRIST_TRACE").is_some())
+}
 use windows::Win32::Foundation::HWND;
 
 #[tauri::command]
 async fn engine_status(engine: State<'_, Arc<Engine>>) -> Result<EngineStatus, ()> {
+    static FIRST: AtomicBool = AtomicBool::new(true);
+    if FIRST.swap(false, Ordering::Relaxed) {
+        trace!("interface running (search box ready)");
+    }
     let engine = Arc::clone(engine.inner());
     tauri::async_runtime::spawn_blocking(move || engine.status())
         .await
@@ -24,9 +54,21 @@ async fn search(
     limit: u32,
 ) -> Result<SearchPage, SearchError> {
     let engine = Arc::clone(engine.inner());
-    tauri::async_runtime::spawn_blocking(move || engine.search(&query, offset, limit))
-        .await
-        .map_err(|_| SearchError::QueryFailed)?
+    tauri::async_runtime::spawn_blocking(move || {
+        let started = Instant::now();
+        let result = engine.search(&query, offset, limit);
+        trace!(
+            "search {query:?}: {} in {:?}",
+            match &result {
+                Ok(page) => format!("{} results", page.total),
+                Err(error) => format!("{error:?}"),
+            },
+            started.elapsed()
+        );
+        result
+    })
+    .await
+    .map_err(|_| SearchError::QueryFailed)?
 }
 
 #[tauri::command]
@@ -63,6 +105,7 @@ async fn on_window_thread<T: Send + 'static>(
 }
 
 pub fn run() {
+    trace!("process started");
     tauri::Builder::default()
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_drag::init())
@@ -70,6 +113,7 @@ pub fn run() {
         .setup(|app| {
             let cache = app.path().app_local_data_dir()?.join("index.bin");
             app.manage(Engine::start(cache));
+            trace!("setup done, window opening");
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -78,6 +122,14 @@ pub fn run() {
             open_result,
             copy_result_text
         ])
-        .run(tauri::generate_context!())
-        .expect("Fihrist başlatılamadı");
+        .build(tauri::generate_context!())
+        .expect("Fihrist başlatılamadı")
+        .run(|app, event| {
+            // Keeps the next launch quick: the saved index already has the latest changes.
+            if let tauri::RunEvent::Exit = event
+                && let Some(engine) = app.try_state::<Arc<Engine>>()
+            {
+                engine.save_if_changed();
+            }
+        });
 }

@@ -12,7 +12,7 @@ import './styles/copy-feedback.css'
 type SearchResult = { name: string; path: string; isFolder: boolean }
 type SearchPage = { items: SearchResult[]; total: number }
 type DisplayedPage = SearchPage & { query: string; page: number }
-type EngineStatus = { ready: boolean; scanning: boolean; items: number }
+type EngineStatus = { ready: boolean; phase: 'loading' | 'scanning' | 'updating' | 'idle'; items: number }
 type MenuPosition = { x: number; y: number; anchored?: boolean; upperY?: number }
 type ResultMenu = { item: SearchResult; position: MenuPosition; anchor: HTMLElement }
 type CopyField = 'name' | 'path'
@@ -31,14 +31,14 @@ const errors: Record<string, string> = {
 function engineState(status: EngineStatus | null) {
   if (!status) return 'checking'
   if (!status.ready) return 'indexing'
-  return status.scanning ? 'refreshing' : 'ready'
+  return status.phase === 'idle' ? 'ready' : 'refreshing'
 }
 
 function engineLabel(status: EngineStatus | null) {
   if (!status) return 'Başlatılıyor'
   const items = numberFormat.format(status.items)
-  if (!status.ready) return `İndeksleniyor · ${items}`
-  return status.scanning ? `Güncelleniyor · ${items} öğe` : `${items} öğe`
+  if (!status.ready) return status.phase === 'loading' ? 'Yükleniyor' : `İndeksleniyor · ${items}`
+  return status.phase === 'idle' ? `${items} öğe` : `Güncelleniyor · ${items} öğe`
 }
 
 function errorMessage(error: unknown) {
@@ -219,7 +219,7 @@ export function App() {
         const status = await invoke<EngineStatus>('engine_status')
         if (!current) return
         setEngine(status)
-        busy = !status.ready || status.scanning
+        busy = !status.ready || status.phase !== 'idle'
       } catch {
         // Keep the last known status and try again.
       }

@@ -8,6 +8,8 @@
 //! - `!tmp`: excludes matches
 
 use crate::index::{Index, fold};
+#[cfg(test)]
+use crate::index::Kind;
 use memchr::memmem::Finder;
 
 pub struct Query {
@@ -217,7 +219,7 @@ mod tests {
             (r"C:\Arşiv\Rapor", true),
             (r"C:\Arşiv\eski.tmp", false),
         ] {
-            index.ensure(Path::new(path), folder);
+            index.ensure(Path::new(path), if folder { Kind::FOLDER } else { Kind::FILE });
         }
         index
     }
