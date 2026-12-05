@@ -407,8 +407,8 @@ export function App() {
     <main className="workspace">
       <header className="workspace-header">
         <div className="identity">
-          <span className="app-mark"><img src={logo} alt="" width={22} height={22} draggable={false} /></span>
-          <h1>Awesome<span> Everything</span></h1>
+          <span className="app-mark"><img src={logo} alt="" width={34} height={34} draggable={false} /></span>
+          <h1>Fihrist</h1>
         </div>
         <div className="header-status">
           {(updater.state.kind === 'available' || updater.state.kind === 'downloading') && (

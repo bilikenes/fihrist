@@ -79,5 +79,5 @@ pub fn run() {
             copy_result_text
         ])
         .run(tauri::generate_context!())
-        .expect("Awesome Everything başlatılamadı");
+        .expect("Fihrist başlatılamadı");
 }

@@ -20,7 +20,7 @@ use std::{
 pub const NONE: u32 = u32::MAX;
 const FOLDER: u8 = 1;
 const DELETED: u8 = 2;
-const MAGIC: &[u8; 4] = b"AEIX";
+const MAGIC: &[u8; 4] = b"FHIX";
 const FORMAT: u32 = 1;
 
 #[derive(Clone, Copy)]
@@ -441,7 +441,7 @@ mod tests {
     fn saves_and_loads() {
         let mut index = sample();
         index.remove(index.lookup(Path::new(r"Z:\Belgeler")).unwrap());
-        let file = std::env::temp_dir().join(format!("ae-index-test-{}.bin", std::process::id()));
+        let file = std::env::temp_dir().join(format!("fihrist-index-test-{}.bin", std::process::id()));
         index.save(&file).unwrap();
         let loaded = Index::load(&file).unwrap();
         fs::remove_file(&file).ok();
@@ -453,7 +453,7 @@ mod tests {
 
     #[test]
     fn scans_a_real_folder() {
-        let root = std::env::temp_dir().join(format!("ae-scan-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("fihrist-scan-test-{}", std::process::id()));
         fs::create_dir_all(root.join("a").join("b")).unwrap();
         fs::write(root.join("a").join("b").join("dosya.txt"), b"x").unwrap();
         let roots = [(root.to_str().unwrap().to_owned(), root.clone())];

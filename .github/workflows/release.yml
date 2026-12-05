@@ -54,10 +54,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
-          releaseName: Awesome Everything v__VERSION__
+          releaseName: Fihrist v__VERSION__
           releaseBody: |
             ## İndir
-            **Awesome Everything___VERSION___x64-setup.exe** dosyasını indirip çalıştır. Yönetici izni gerekmez.
+            **Fihrist___VERSION___x64-setup.exe** dosyasını indirip çalıştır. Yönetici izni gerekmez.
 
             Zaten kuruluysa uygulama güncellemeyi kendisi bulur.
 

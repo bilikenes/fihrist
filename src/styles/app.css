@@ -15,16 +15,10 @@
 }
 .workspace-header, .workspace-footer, .results-heading { justify-content: space-between; }
 .app-mark {
-  width: 36px;
-  height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 10px;
-  background: var(--mf-raised);
-  border: 1px solid var(--mf-line);
 }
 .identity h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.045em; }
-.identity h1 span { color: var(--mf-faint); font-weight: 650; }
 .engine-status {
   display: inline-flex;
   align-items: center;

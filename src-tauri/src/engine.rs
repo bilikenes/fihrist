@@ -372,7 +372,7 @@ mod tests {
 
     #[test]
     fn watcher_changes_update_the_index() {
-        let root = std::env::temp_dir().join(format!("ae-engine-test-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("fihrist-engine-test-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         let mut index = Index::default();
         index.ensure(&root, true);
@@ -426,7 +426,7 @@ mod benchmark {
             let hits = run(&index, &Query::parse(text)).len();
             println!("{text:>28}: {hits:>9} hits in {:?}", started.elapsed());
         }
-        let file = std::env::temp_dir().join("ae-benchmark-index.bin");
+        let file = std::env::temp_dir().join("fihrist-benchmark-index.bin");
         let started = Instant::now();
         index.save(&file).unwrap();
         println!("save: {:?}, {} MB", started.elapsed(), fs::metadata(&file).unwrap().len() / 1_000_000);

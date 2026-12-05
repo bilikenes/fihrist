@@ -45,16 +45,16 @@ if (current === version) {
 update("package.json", (s) => s.replace(/("version":\s*")[^"]+(")/, `$1${version}$2`));
 update("package-lock.json", (s) =>
   s
-    .replace(/("name":\s*"awesome-everything",\s*"version":\s*")[^"]+(")/, `$1${version}$2`)
-    .replace(/("":\s*\{\s*"name":\s*"awesome-everything",\s*"version":\s*")[^"]+(")/, `$1${version}$2`),
+    .replace(/("name":\s*"fihrist",\s*"version":\s*")[^"]+(")/, `$1${version}$2`)
+    .replace(/("":\s*\{\s*"name":\s*"fihrist",\s*"version":\s*")[^"]+(")/, `$1${version}$2`),
 );
 // Cargo.toml + Cargo.lock
 update("src-tauri/Cargo.toml", (s) => s.replace(/^(version\s*=\s*")[^"]+(")/m, `$1${version}$2`));
-update("src-tauri/Cargo.lock", (s) => s.replace(/(name = "awesome-everything"\r?\nversion = ")[^"]+(")/, `$1${version}$2`));
+update("src-tauri/Cargo.lock", (s) => s.replace(/(name = "fihrist"\r?\nversion = ")[^"]+(")/, `$1${version}$2`));
 
 git("add", "package.json", "package-lock.json", "src-tauri/Cargo.toml", "src-tauri/Cargo.lock");
 git("commit", "-m", `Release v${version}`);
-git("tag", "-a", `v${version}`, "-m", `Awesome Everything v${version}`);
+git("tag", "-a", `v${version}`, "-m", `Fihrist v${version}`);
 
 console.log(`✓ ${current} → ${version}, commit ve v${version} tag'i hazır.`);
 console.log(`  Yayınlamak için:  git push --follow-tags`);
