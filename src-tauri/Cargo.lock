@@ -912,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "fihrist"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "memchr",
  "notify",
