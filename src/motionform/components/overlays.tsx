@@ -6,8 +6,8 @@ export interface MenuItem { id: string; label: string; icon?: ReactNode; disable
 type MenuProps = { items: readonly MenuItem[]; onSelect?: (id: string) => void }
 type Position = { x: number; y: number; anchored?: boolean; upperY?: number }
 
-function ActionMenu({ items, onSelect, position, id, close, anchor, label, focusLast = false }: MenuProps & {
-  position: Position; id: string; close: (restore?: boolean) => void; anchor: HTMLElement | null; label: string; focusLast?: boolean
+function ActionMenu({ items, onSelect, position, id, close, anchor, label, focusLast = false, focusFirst = true }: MenuProps & {
+  position: Position; id: string; close: (restore?: boolean) => void; anchor: HTMLElement | null; label: string; focusLast?: boolean; focusFirst?: boolean
 }) {
   const panel = useRef<HTMLDivElement>(null)
   const itemButtons = () => Array.from(panel.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]:not(:disabled)') ?? [])
@@ -22,9 +22,9 @@ function ActionMenu({ items, onSelect, position, id, close, anchor, label, focus
     if (above) menu.dataset.above = ''
     menu.style.top = `${Math.max(8, above ? (position.upperY ?? 0) - height - 6 : Math.min(position.y, innerHeight - height - 8))}px`
     const buttons = itemButtons()
-    ;(focusLast ? buttons.at(-1) : buttons[0])?.focus({ preventScroll: true })
-    if (!buttons.length) menu.focus({ preventScroll: true })
-  }, [position, focusLast])
+    if (focusLast || focusFirst) (focusLast ? buttons.at(-1) : buttons[0])?.focus({ preventScroll: true })
+    if (!buttons.length || !(focusLast || focusFirst)) menu.focus({ preventScroll: true })
+  }, [position, focusLast, focusFirst])
 
   useEffect(() => {
     function outside(event: PointerEvent) {
@@ -105,14 +105,15 @@ export function ContextMenu({ label = 'Bağlam menüsü', items, onSelect, child
   </>
 }
 
-export function ContextMenuPopup({ label, position, anchor, items, onSelect, onClose }: MenuProps & {
+export function ContextMenuPopup({ label, position, anchor, items, onSelect, onClose, focusFirst = true }: MenuProps & {
   label: string
+  focusFirst?: boolean
   position: Position
   anchor: HTMLElement | null
   onClose: (restore?: boolean) => void
 }) {
   const id = useId()
-  return <ActionMenu label={label} id={id} position={position} anchor={anchor} items={items} onSelect={onSelect} close={onClose} />
+  return <ActionMenu label={label} id={id} position={position} anchor={anchor} items={items} onSelect={onSelect} close={onClose} focusFirst={focusFirst} />
 }
 
 function useNotchedTrack(length: number, onCommit: (index: number) => void) {

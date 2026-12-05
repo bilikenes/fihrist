@@ -10,6 +10,7 @@ function applyTheme() {
   document.documentElement.dataset.theme = scheme.matches ? 'light' : 'dark'
 }
 applyTheme()
+if ('__TAURI_INTERNALS__' in window) document.documentElement.dataset.native = ''
 scheme.addEventListener('change', applyTheme)
 
 createRoot(document.getElementById('root')!).render(<App />)

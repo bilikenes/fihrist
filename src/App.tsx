@@ -1,9 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
-import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, File, Folder, FolderOpen, Link, Search, Type, X } from 'lucide-react'
+import { startDrag } from '@crabnebula/tauri-plugin-drag'
+import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, File, Folder, FolderOpen, Search, Type, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, ContextMenuPopup, EmptyState, IconButton, InlineAlert, Pagination, TextField } from './motionform'
+import { TitleBar } from './TitleBar'
 import { updateLabel, useUpdater } from './updater'
+import logo from './assets/logo.png?inline'
 import './styles/copy-feedback.css'
 
 type SearchResult = { name: string; path: string; isFolder: boolean }
@@ -15,6 +18,8 @@ type ResultMenu = { item: SearchResult; position: MenuPosition; anchor: HTMLElem
 type CopyField = 'name' | 'path'
 type CopyFeedback = { path: string; field: CopyField; cycle: number }
 
+const inTauri = '__TAURI_INTERNALS__' in window
+const dragThreshold = 6
 const pageSize = 60
 const searchDelay = 300
 const numberFormat = new Intl.NumberFormat('tr-TR')
@@ -104,6 +109,12 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
   const list = useRef<HTMLUListElement>(null)
   const activeRow = useRef<HTMLLIElement>(null)
   const previousItems = useRef(items)
+  const dragStart = useRef<{ x: number; y: number } | null>(null)
+
+  function beginDrag(item: SearchResult) {
+    dragStart.current = null
+    void startDrag({ item: [item.path], icon: logo }).catch(() => {})
+  }
 
   useEffect(() => {
     if (keyboardFocus) activeRow.current?.scrollIntoView({ block: 'nearest' })
@@ -126,7 +137,20 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
             <li key={item.path} className="mf-choice-row result-row" role="option" aria-selected={active}
               id={`result-${index}`} ref={active ? activeRow : undefined}
               data-keyboard-focus={active && keyboardFocus || undefined}
-              onPointerDown={event => { if (event.button === 0) event.preventDefault() }}
+              onPointerDown={event => {
+                if (event.button !== 0) return
+                event.preventDefault()
+                dragStart.current = inTauri ? { x: event.clientX, y: event.clientY } : null
+              }}
+              onPointerMove={event => {
+                const start = dragStart.current
+                if (!start || !(event.buttons & 1)) return
+                if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= dragThreshold) beginDrag(item)
+              }}
+              onPointerUp={() => { dragStart.current = null }}
+              onPointerLeave={event => {
+                if (dragStart.current && event.buttons & 1) beginDrag(item)
+              }}
               onClick={() => onSelect(item.path)} onDoubleClick={() => onOpen(item)}
               onContextMenu={event => {
                 event.preventDefault()
@@ -313,7 +337,6 @@ export function App() {
     else if (action === 'reveal') void open(item, true)
     else if (action === 'copy_name') void copy(item, item.name, 'name')
     else if (action === 'copy_folder') void copy(item, parentPath(item.path))
-    else if (action === 'copy_path') void copy(item)
   }
 
   function onSearchKey(event: KeyboardEvent<HTMLInputElement>) {
@@ -344,17 +367,19 @@ export function App() {
     }
   }
 
-  const updater = useUpdater('__TAURI_INTERNALS__' in window)
+  const updater = useUpdater(inTauri)
   const updateText = updateLabel(updater.state)
 
   const visibleError = searchError ?? (!hasQuery && engine === 'unavailable' ? errors.engine_unavailable : null)
     ?? (!hasQuery && engine === 'sdk_error' ? errors.sdk_unavailable : null)
 
   return (
+    <>
+    {inTauri && <TitleBar />}
     <main className="workspace">
       <header className="workspace-header">
         <div className="identity">
-          <span className="app-mark"><Search size={19} aria-hidden="true" /></span>
+          <span className="app-mark"><img src={logo} alt="" width={22} height={22} draggable={false} /></span>
           <h1>Awesome<span> Everything</span></h1>
         </div>
         <div className="header-status">
@@ -415,16 +440,16 @@ export function App() {
         <span className="key-hint"><kbd><ArrowUp size={12} /></kbd><kbd><ArrowDown size={12} /></kbd> Gezin <kbd>Enter</kbd> Aç</span>
       </footer>
       {menu && result?.items.some(item => item.path === menu.item.path) && (
-        <ContextMenuPopup label="Dosya işlemleri" position={menu.position} anchor={menu.anchor}
+        <ContextMenuPopup label="Dosya işlemleri" focusFirst={Boolean(menu.position.anchored)} position={menu.position} anchor={menu.anchor}
           items={[
             { id: 'open', label: 'Aç', icon: <ExternalLink aria-hidden="true" /> },
             { id: 'reveal', label: 'Klasörde göster', icon: <FolderOpen aria-hidden="true" /> },
             { id: 'copy_name', label: 'Adı kopyala', icon: <Type aria-hidden="true" /> },
             { id: 'copy_folder', label: 'Üst klasör yolunu kopyala', icon: <Folder aria-hidden="true" />,
               disabled: !parentPath(menu.item.path) || parentPath(menu.item.path) === menu.item.path },
-            { id: 'copy_path', label: 'Tam yolu kopyala', icon: <Link aria-hidden="true" /> },
           ]} onSelect={chooseMenuAction} onClose={closeMenu} />
       )}
     </main>
+    </>
   )
 }

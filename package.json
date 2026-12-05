@@ -12,6 +12,7 @@
     "release": "node scripts/release.mjs"
   },
   "dependencies": {
+    "@crabnebula/tauri-plugin-drag": "^2.1.0",
     "@fontsource-variable/manrope": "^5.2.8",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-process": "^2.4.0",

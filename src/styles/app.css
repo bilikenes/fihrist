@@ -2,7 +2,7 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 16px;
-  height: 100dvh;
+  height: calc(100dvh - var(--titlebar-h));
   max-width: 1240px;
   padding: 22px clamp(14px, 4vw, 36px) 18px;
   margin: auto;
@@ -118,3 +118,29 @@
   .workspace-footer .key-hint { display: none; }
 }
 .header-status { display: flex; align-items: center; gap: 10px; }
+.titlebar {
+  position: relative;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--titlebar-h);
+  background: var(--mf-bg);
+  user-select: none;
+}
+.titlebar-controls { display: flex; height: 100%; }
+.titlebar-btn {
+  width: 46px;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  color: var(--mf-muted);
+  cursor: default;
+  transition: background .15s, color .15s;
+}
+.titlebar-btn:hover { background: var(--mf-raised); color: var(--mf-fg); }
+.titlebar-btn.is-close:hover { background: #e5484d; color: #fff; }
+:root { --titlebar-h: 0px; }
+:root[data-native] { --titlebar-h: 36px; }
