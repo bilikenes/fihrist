@@ -1,0 +1,19 @@
+[package]
+name = "awesome-everything"
+version = "0.1.0"
+repository = "https://github.com/bilikenes/awesome-everything"
+edition = "2024"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "2", features = [] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
+
+[target.'cfg(windows)'.dependencies]
+libloading = "0.8"
+windows = { version = "0.62.2", features = ["Win32_System_Com", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
