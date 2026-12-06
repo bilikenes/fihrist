@@ -18,7 +18,23 @@
         "height": 680,
         "minWidth": 360,
         "minHeight": 460,
-        "decorations": false
+        "decorations": false,
+        "visible": false
+      },
+      {
+        "label": "quick",
+        "title": "Fihrist Hızlı Arama",
+        "width": 680,
+        "height": 76,
+        "decorations": false,
+        "resizable": false,
+        "maximizable": false,
+        "minimizable": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false,
+        "focus": false,
+        "shadow": true
       }
     ],
     "security": {

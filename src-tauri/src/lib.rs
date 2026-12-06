@@ -8,6 +8,7 @@ macro_rules! trace {
     };
 }
 
+mod background;
 mod engine;
 mod index;
 mod query;
@@ -20,7 +21,8 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::time::{Duration, Instant};
-use tauri::{Manager, State, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -83,6 +85,19 @@ async fn copy_result_text(window: WebviewWindow, text: String) -> Result<(), Str
     on_window_thread(window, move |owner| windows_shell::copy_text(owner, &text)).await
 }
 
+#[tauri::command]
+fn hide_quick_search(app: AppHandle) {
+    background::hide_quick(&app);
+}
+
+/// Hızlı aramadaki sorguyu ana pencerede, tüm sonuçlarıyla açar.
+#[tauri::command]
+fn open_in_main(app: AppHandle, query: String) {
+    background::hide_quick(&app);
+    background::show_main(&app);
+    let _ = app.emit_to("main", "open-query", query);
+}
+
 async fn on_window_thread<T: Send + 'static>(
     window: WebviewWindow,
     action: impl FnOnce(HWND) -> Result<T, String> + Send + 'static,
@@ -107,20 +122,58 @@ async fn on_window_thread<T: Send + 'static>(
 pub fn run() {
     trace!("process started");
     tauri::Builder::default()
+        // İlk eklenmeli: uygulama tepsideyken yeniden açılırsa ikinci kopya yerine ana pencere öne gelir.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| background::show_main(app)))
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec![background::HIDDEN_ARG]),
+        ))
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state == ShortcutState::Pressed {
+                        background::toggle_quick(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             let cache = app.path().app_local_data_dir()?.join("index.bin");
             app.manage(Engine::start(cache));
+            background::create_tray(app.handle())?;
+            // Kısayol başka bir uygulamada kayıtlıysa uygulama yine açılır, yalnızca kısayol çalışmaz.
+            if let Err(error) = app.global_shortcut().register(background::QUICK_SHORTCUT) {
+                trace!("quick search shortcut not registered: {error}");
+            }
+            #[cfg(not(debug_assertions))]
+            background::enable_autostart_once(app.handle());
+            if !std::env::args().any(|arg| arg == background::HIDDEN_ARG) {
+                background::show_main(app.handle());
+            }
             trace!("setup done, window opening");
             Ok(())
+        })
+        .on_window_event(|window, event| match (window.label(), event) {
+            // Kapatınca çıkma, tepsiye in: kısayol ve dizin hazır kalsın. Çıkış tepsi menüsünden.
+            ("main", WindowEvent::CloseRequested { api, .. }) => {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+            ("quick", WindowEvent::Focused(false)) => {
+                let _ = window.hide();
+            }
+            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             engine_status,
             search,
             open_result,
-            copy_result_text
+            copy_result_text,
+            hide_quick_search,
+            open_in_main
         ])
         .build(tauri::generate_context!())
         .expect("Fihrist başlatılamadı")

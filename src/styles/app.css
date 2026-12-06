@@ -8,7 +8,7 @@
   margin: auto;
   min-width: 0;
 }
-.workspace-header, .identity, .workspace-footer, .results-heading, .key-hint {
+.workspace-header, .identity, .workspace-footer, .results-heading {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -18,7 +18,7 @@
   display: grid;
   place-items: center;
 }
-.identity h1 { margin: 0; font-size: 19px; font-weight: 800; letter-spacing: -.045em; }
+.identity h1 { margin: 0; font-size: 25px; font-weight: 800; letter-spacing: -.045em; }
 .engine-status {
   display: inline-flex;
   align-items: center;
@@ -66,21 +66,33 @@
 }
 .results-heading { min-height: 45px; padding-inline: 15px; }
 .results-heading h2 { margin: 0; font-size: 13px; font-weight: 790; }
-.results-heading > span, .column-headings, .result-path, .key-hint { color: var(--mf-faint); font-size: 12px; }
+.results-heading > span, .column-headings, .result-path { color: var(--mf-faint); font-size: 12px; }
 .column-headings, .result-row {
   display: grid;
   grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr);
   gap: 16px;
 }
 .column-headings { padding: 8px 16px; border-block: 1px solid var(--mf-line); background: var(--mf-side); }
-.results-list { flex: 1; overflow: auto; margin: 0; padding: 6px; list-style: none; }
+/* position: relative, satır konumlarını (offsetTop) listeye göre ölçtürür.
+   overflow-anchor: none, üste sayfa eklenince konumu yalnızca bizim kodun korumasını sağlar; tarayıcı da kaydırırsa iki kez kayar. */
+.results-list { position: relative; overflow-anchor: none; flex: 1; overflow: auto; margin: 0; padding: 6px; list-style: none; }
 .result-row { align-items: center; padding-inline: 10px; cursor: default; }
 .result-name { display: flex; align-items: center; gap: 9px; min-width: 0; font-size: 13px; font-weight: 700; }
 .result-name svg { flex: none; color: var(--mf-faint); }
 .result-path { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.result-path[data-copyable] { cursor: copy; }
-.result-path[data-copyable]:hover { color: var(--mf-fg); }
-.result-path > svg { flex: none; }
+.results-more { padding: 10px; text-align: center; color: var(--mf-faint); font-size: 12px; }
+
+/* Uygulamanın kendi kaydırma çubuğu: ince, oksuz, yalnızca tutamak. */
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; }
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--mf-faint) 38%, transparent) padding-box;
+}
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--mf-faint) 62%, transparent); }
+::-webkit-scrollbar-thumb:active { background-color: var(--mf-faint); }
 .results-state {
   display: grid;
   align-content: center;
@@ -92,26 +104,46 @@
 }
 .results-panel > .mf-alert { margin: 0 10px 6px; }
 .results-state .mf-empty { max-width: 390px; }
-.workspace-footer { min-height: 38px; gap: 7px; flex-wrap: wrap; }
-.key-hint { gap: 5px; }
-.workspace-footer .key-hint { margin-left: auto; }
-.key-hint kbd {
-  display: inline-grid;
-  place-items: center;
-  min-width: 20px;
-  min-height: 20px;
-  padding-inline: 4px;
-  border: 1px solid var(--mf-line);
-  border-radius: 4px;
-  font: inherit;
+/* Sayfa atlayıcı ortada. */
+.workspace-footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  min-height: 38px;
+  gap: 7px;
 }
-.mf-pagination { flex-wrap: wrap; }
+.page-jumper { grid-column: 2; display: flex; align-items: center; gap: 6px; }
+.page-jumper .mf-icon-button { width: 30px; min-height: 30px; border-radius: 8px; }
+.page-jumper .mf-icon-button svg { width: 15px; height: 15px; }
+.page-jumper-field {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--mf-faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.page-jumper-field input {
+  min-width: 4ch;
+  height: 30px;
+  padding: 0 6px;
+  border: 1px solid var(--mf-line);
+  border-radius: 8px;
+  background: var(--mf-side);
+  color: var(--mf-fg);
+  font: inherit;
+  font-weight: 750;
+  text-align: center;
+  outline: none;
+  transition: border-color .18s;
+}
+.page-jumper-field input:hover { border-color: var(--mf-faint); }
+.page-jumper-field input:focus { border-color: var(--mf-fg); }
 @media (max-width: 590px) {
   .column-headings, .result-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .column-headings span:nth-child(2) { display: none; }
   .result-row { padding-block: 7px; }
   .result-path { padding-inline-start: 25px; }
-  .workspace-footer .key-hint { display: none; }
+  .page-jumper-caption { display: none; }
 }
 .header-status { display: flex; align-items: center; gap: 10px; }
 .titlebar {

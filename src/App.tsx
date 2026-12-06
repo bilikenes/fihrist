@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core'
 import { startDrag } from '@crabnebula/tauri-plugin-drag'
-import { ArrowDown, ArrowUp, Check, Copy, Download, ExternalLink, File, Folder, FolderOpen, Search, Type, X } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Download, ExternalLink, File, Folder, FolderOpen, Search, Type, X } from 'lucide-react'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Button, ContextMenuPopup, EmptyState, IconButton, InlineAlert, Pagination, TextField } from './motionform'
+import { Button, ContextMenuPopup, EmptyState, IconButton, InlineAlert, TextField } from './motionform'
 import { TitleBar } from './TitleBar'
 import { updateLabel, useUpdater } from './updater'
 import logo from './assets/logo.png?inline'
@@ -11,7 +11,9 @@ import './styles/copy-feedback.css'
 
 type SearchResult = { name: string; path: string; isFolder: boolean }
 type SearchPage = { items: SearchResult[]; total: number }
-type DisplayedPage = SearchPage & { query: string; page: number }
+type Chunk = { page: number; items: SearchResult[] }
+type LoadedResults = { query: string; total: number; chunks: Chunk[]; items: SearchResult[]; resetKey: number }
+type Edge = 'next' | 'prev'
 type EngineStatus = { ready: boolean; phase: 'loading' | 'scanning' | 'updating' | 'idle'; items: number }
 type MenuPosition = { x: number; y: number; anchored?: boolean; upperY?: number }
 type ResultMenu = { item: SearchResult; position: MenuPosition; anchor: HTMLElement }
@@ -22,6 +24,10 @@ const inTauri = '__TAURI_INTERNALS__' in window
 const dragThreshold = 6
 const pageSize = 60
 const searchDelay = 300
+// Yakın kenara bu kadar piksel kalınca bir sonraki/önceki sayfa yüklenir.
+const edgeDistance = 360
+// Sayfa atlayıcı yalnızca bu kadar sayfa ve üzeri sonuçta görünür; azında kaydırmak yeter.
+const jumperMinPages = 5
 const numberFormat = new Intl.NumberFormat('tr-TR')
 const errors: Record<string, string> = {
   invalid_query: 'Arama ifadesi çok uzun veya geçersiz bir karakter içeriyor.',
@@ -107,12 +113,18 @@ type ResultListProps = {
   onOpen: (item: SearchResult) => void
   onCopy: (item: SearchResult) => void
   onMenu: (item: SearchResult, position: MenuPosition, anchor: HTMLElement) => void
+  // Yeni arama ya da sayfa atlamasında değişir; liste başa kaydırılır.
+  resetKey: number
+  loadingMore: boolean
+  onNearEdge: (edge: Edge) => void
+  onFirstVisible: (index: number) => void
 }
 
-const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus, feedback, onSelect, onOpen, onCopy, onMenu }: ResultListProps) {
+const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus, feedback, onSelect, onOpen, onCopy, onMenu, resetKey, loadingMore, onNearEdge, onFirstVisible }: ResultListProps) {
   const list = useRef<HTMLUListElement>(null)
   const activeRow = useRef<HTMLLIElement>(null)
-  const previousItems = useRef(items)
+  const previousReset = useRef(resetKey)
+  const previousFirst = useRef<{ path: string; offset: number } | null>(null)
   const dragStart = useRef<{ x: number; y: number } | null>(null)
 
   function beginDrag(item: SearchResult) {
@@ -120,19 +132,48 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
     void startDrag({ item: [item.path], icon: logo }).catch(() => {})
   }
 
+  const checkScroll = useCallback(() => {
+    const element = list.current
+    if (!element) return
+    const { scrollTop, scrollHeight, clientHeight } = element
+    if (scrollHeight - scrollTop - clientHeight < edgeDistance) onNearEdge('next')
+    if (scrollTop < edgeDistance) onNearEdge('prev')
+    const first = element.querySelector<HTMLElement>('#result-0')
+    const second = element.querySelector<HTMLElement>('#result-1')
+    if (first) {
+      const step = second ? second.offsetTop - first.offsetTop : first.offsetHeight
+      onFirstVisible(Math.max(0, Math.floor((scrollTop - first.offsetTop + step / 2) / Math.max(1, step))))
+    }
+  }, [onNearEdge, onFirstVisible])
+
+  // Yeni sonuçta başa dön; başa sayfa eklendiğinde ise görünen satır yerinden oynamasın.
+  useLayoutEffect(() => {
+    const element = list.current
+    if (!element) return
+    if (previousReset.current !== resetKey) {
+      element.scrollTop = 0
+      activeRow.current?.scrollIntoView({ block: 'nearest' })
+    } else if (previousFirst.current) {
+      const index = items.findIndex(item => item.path === previousFirst.current?.path)
+      const row = index > 0 ? element.querySelector<HTMLElement>(`#result-${index}`) : null
+      if (row) element.scrollTop += row.offsetTop - previousFirst.current.offset
+    }
+    previousReset.current = resetKey
+    const first = element.querySelector<HTMLElement>('#result-0')
+    previousFirst.current = items[0] && first ? { path: items[0].path, offset: first.offsetTop } : null
+    // Liste görünümü doldurmuyorsa kaydırma olmadan da devamını getir.
+    const frame = window.requestAnimationFrame(checkScroll)
+    return () => window.cancelAnimationFrame(frame)
+  }, [items, resetKey, checkScroll])
+
   useEffect(() => {
     if (keyboardFocus) activeRow.current?.scrollIntoView({ block: 'nearest' })
-    else if (previousItems.current !== items && list.current) {
-      list.current.scrollTop = 0
-      activeRow.current?.scrollIntoView({ block: 'nearest' })
-    }
-    previousItems.current = items
-  }, [items, keyboardFocus, selectedPath])
+  }, [keyboardFocus, selectedPath])
 
   return (
     <>
       <div className="column-headings" aria-hidden="true"><span>Ad</span><span>Konum</span></div>
-      <ul className="results-list" ref={list} role="listbox" id="search-results" aria-label="Dosya ve klasörler">
+      <ul className="results-list" ref={list} role="listbox" id="search-results" aria-label="Dosya ve klasörler" onScroll={checkScroll}>
         {items.map((item, index) => {
           const active = item.path === selectedPath
           const copied = feedback?.path === item.path ? feedback : null
@@ -164,7 +205,7 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
                 <ItemIcon size={16} aria-hidden="true" />
                 <CopyTarget text={item.name} title={item.name} cycle={copied?.field === 'name' ? copied.cycle : undefined} />
               </span>
-              <span className="result-path" data-copyable={active || undefined}
+              <span className="result-path"
                 title={active ? `Yolu kopyala · ${item.path}` : item.path}
                 onClick={event => {
                   if (!active) return
@@ -173,20 +214,75 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
                 }}
                 onDoubleClick={event => event.stopPropagation()}>
                 <CopyTarget text={item.path} cycle={copied?.field === 'path' ? copied.cycle : undefined} />
-                {active && <Copy size={14} aria-hidden="true" />}
               </span>
             </li>
           )
         })}
+        {loadingMore && <li className="results-more" aria-hidden="true">Yükleniyor…</li>}
       </ul>
     </>
   )
 })
 
+function PageJumper({ page, count, onJump }: { page: number; count: number; onJump: (page: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null)
+
+  function commit() {
+    const value = Number.parseInt(draft ?? '', 10)
+    setDraft(null)
+    if (Number.isFinite(value)) onJump(Math.min(count, Math.max(1, value)))
+  }
+
+  return (
+    <nav className="page-jumper" aria-label="Sayfalar">
+      <IconButton label="Önceki sayfa" icon={<ChevronLeft />} disabled={page <= 1} onClick={() => onJump(page - 1)} />
+      <label className="page-jumper-field">
+        <span className="page-jumper-caption">Sayfa</span>
+        <input value={draft ?? String(page)} inputMode="numeric" autoComplete="off" spellCheck={false}
+          aria-label={`Sayfa numarası, toplam ${numberFormat.format(count)}`}
+          style={{ width: `${String(count).length + 2}ch` }}
+          onFocus={event => {
+            setDraft(String(page))
+            event.currentTarget.select()
+          }}
+          onChange={event => setDraft(event.target.value.replace(/\D/g, ''))}
+          onKeyDown={event => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              commit()
+            } else if (event.key === 'Escape') {
+              event.preventDefault()
+              setDraft(null)
+              event.currentTarget.blur()
+            }
+          }}
+          onBlur={() => setDraft(null)} />
+        <span className="page-jumper-total">/ {numberFormat.format(count)}</span>
+      </label>
+      <IconButton label="Sonraki sayfa" icon={<ChevronRight />} disabled={page >= count} onClick={() => onJump(page + 1)} />
+    </nav>
+  )
+}
+
+// Listedeki sıradan, o satırın hangi sayfadan geldiğini bulur.
+function pageAt(chunks: Chunk[], index: number) {
+  let remaining = index
+  for (const chunk of chunks) {
+    if (remaining < chunk.items.length) return chunk.page
+    remaining -= chunk.items.length
+  }
+  return chunks.at(-1)?.page ?? 1
+}
+
 export function App() {
   const [query, setQuery] = useState('')
-  const [page, setPage] = useState(1)
-  const [result, setResult] = useState<DisplayedPage | null>(null)
+  // Listenin başladığı sayfa: arama 1'den başlar, sayfa atlamak bunu değiştirir.
+  const [startPage, setStartPage] = useState(1)
+  const [result, setResult] = useState<LoadedResults | null>(null)
+  const [loadingMore, setLoadingMore] = useState<Edge | null>(null)
+  const [firstVisible, setFirstVisible] = useState(0)
+  // Atlanan sayfa yüklenene kadar sayaç eski sayfayı göstermesin.
+  const [jumpTarget, setJumpTarget] = useState<number | null>(null)
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [keyboardFocus, setKeyboardFocus] = useState(false)
   const [engine, setEngine] = useState<EngineStatus | null>(null)
@@ -202,12 +298,16 @@ export function App() {
   const displayedQuery = useRef('')
   const noticeTimer = useRef<number>(undefined)
   const copyCycle = useRef(0)
+  const latestResult = useRef<LoadedResults | null>(null)
+  const loadingEdge = useRef<Edge | null>(null)
+  latestResult.current = result
 
   const hasQuery = Boolean(query.trim())
   const selectedIndex = Math.max(0, result?.items.findIndex(item => item.path === selectedPath) ?? 0)
   const selected = result?.items[selectedIndex]
   const activeId = selected ? `result-${selectedIndex}` : undefined
   const totalPages = Math.ceil((result?.total ?? 0) / pageSize)
+  const visiblePage = jumpTarget ?? (result ? pageAt(result.chunks, firstVisible) : 1)
 
   useEffect(() => {
     if (!inTauri) return
@@ -248,15 +348,17 @@ export function App() {
     let current = true
     const timer = window.setTimeout(async () => {
       try {
-        const data = await invoke<SearchPage>('search', { query, offset: (page - 1) * pageSize, limit: pageSize })
+        const data = await invoke<SearchPage>('search', { query, offset: (startPage - 1) * pageSize, limit: pageSize })
         if (!current || generation.current !== request) return
-        if (page > 1 && !data.items.length && data.total <= (page - 1) * pageSize) {
-          setPage(Math.max(1, Math.ceil(data.total / pageSize)))
+        if (startPage > 1 && !data.items.length && data.total <= (startPage - 1) * pageSize) {
+          setStartPage(Math.max(1, Math.ceil(data.total / pageSize)))
           return
         }
         const searchChanged = displayedQuery.current !== query
         displayedQuery.current = query
-        setResult({ ...data, query, page })
+        setResult({ query, total: data.total, chunks: [{ page: startPage, items: data.items }], items: data.items, resetKey: request })
+        setFirstVisible(0)
+        setJumpTarget(null)
         setSelectedPath(previous => data.items.some(item => item.path === previous) ? previous : null)
         if (searchChanged) setKeyboardFocus(false)
         setPending(false)
@@ -269,6 +371,7 @@ export function App() {
         } else {
           setSearchError(errorMessage(error))
         }
+        setJumpTarget(null)
         setPending(false)
       }
     }, displayedQuery.current === query ? 0 : searchDelay)
@@ -276,7 +379,39 @@ export function App() {
       current = false
       window.clearTimeout(timer)
     }
-  }, [hasQuery, page, query, retry])
+  }, [hasQuery, startPage, query, retry])
+
+  // Kaydırırken listenin altına (ya da sayfa atlandıysa üstüne) bir sayfa daha ekler.
+  const loadMore = useCallback(async (edge: Edge) => {
+    const current = latestResult.current
+    if (!current || loadingEdge.current) return
+    const target = edge === 'next' ? current.chunks[current.chunks.length - 1].page + 1 : current.chunks[0].page - 1
+    if (target < 1 || target > Math.ceil(current.total / pageSize)) return
+    const request = generation.current
+    loadingEdge.current = edge
+    setLoadingMore(edge)
+    try {
+      const data = await invoke<SearchPage>('search', { query: current.query, offset: (target - 1) * pageSize, limit: pageSize })
+      if (generation.current !== request) return
+      // Dizin arada güncellendiyse aynı öğe iki kez gelmesin.
+      const seen = new Set(current.items.map(item => item.path))
+      const chunk = { page: target, items: data.items.filter(item => !seen.has(item.path)) }
+      setResult(previous => {
+        if (previous !== current) return previous
+        const chunks = edge === 'next' ? [...previous.chunks, chunk] : [chunk, ...previous.chunks]
+        return { ...previous, total: data.total, chunks, items: chunks.flatMap(part => part.items) }
+      })
+      // Üste eklenen satırlar kadar görünen sırayı da kaydır; sayfa sayacı bir an bile geri gitmesin.
+      if (edge === 'prev') setFirstVisible(value => value + chunk.items.length)
+    } catch {
+      // Sessizce bırak: kullanıcı tekrar kaydırınca yeniden denenir.
+    } finally {
+      if (generation.current === request) {
+        loadingEdge.current = null
+        setLoadingMore(null)
+      }
+    }
+  }, [])
 
   useEffect(() => () => window.clearTimeout(noticeTimer.current), [])
 
@@ -286,6 +421,8 @@ export function App() {
 
   function prepareRequest(willSearch: boolean) {
     generation.current += 1
+    loadingEdge.current = null
+    setLoadingMore(null)
     setSearchError(null)
     setActionError(null)
     setMenu(null)
@@ -302,15 +439,44 @@ export function App() {
       setSelectedPath(null)
       setKeyboardFocus(false)
     }
-    setPage(1)
+    setStartPage(1)
+    setJumpTarget(null)
     setQuery(value)
   }
 
-  function changePage(value: number) {
-    if (result?.query !== query || value === page || pending) return
-    prepareRequest(true)
-    setPage(value)
+  // Hızlı aramadaki "Tüm sonuçları aç": sorguyu buraya alır.
+  const changeQueryRef = useRef(changeQuery)
+  changeQueryRef.current = changeQuery
+  useEffect(() => {
+    if (!inTauri) return
+    let off: (() => void) | undefined
+    let disposed = false
+    void import('@tauri-apps/api/event').then(({ listen }) => listen<string>('open-query', event => {
+      changeQueryRef.current(event.payload)
+      focusSearch()
+    })).then(unlisten => {
+      if (disposed) unlisten()
+      else off = unlisten
+    })
+    return () => { disposed = true; off?.() }
+  }, [focusSearch])
+
+  function jumpToPage(value: number) {
+    if (!result || result.query !== query || pending) return
     focusSearch()
+    // Sayfa zaten listede yüklüyse oraya kaydır, değilse listeyi o sayfadan yeniden başlat.
+    let index = 0
+    for (const chunk of result.chunks) {
+      if (chunk.page === value && chunk.items.length) {
+        document.getElementById(`result-${index}`)?.scrollIntoView({ block: 'start' })
+        return
+      }
+      index += chunk.items.length
+    }
+    prepareRequest(true)
+    setJumpTarget(value)
+    setStartPage(value)
+    if (value === startPage) setRetry(count => count + 1)
   }
 
   function retrySearch() {
@@ -407,7 +573,7 @@ export function App() {
     <main className="workspace">
       <header className="workspace-header">
         <div className="identity">
-          <span className="app-mark"><img src={logo} alt="" width={34} height={34} draggable={false} /></span>
+          <span className="app-mark"><img src={logo} alt="" width={46} height={46} draggable={false} /></span>
           <h1>Fihrist</h1>
         </div>
         <div className="header-status">
@@ -457,7 +623,8 @@ export function App() {
           </div>
         ) : result && selected ? (
           <ResultList items={result.items} selectedPath={selected.path} keyboardFocus={keyboardFocus} feedback={feedback}
-            onSelect={select} onOpen={open} onCopy={copy} onMenu={showMenu} />
+            onSelect={select} onOpen={open} onCopy={copy} onMenu={showMenu}
+            resetKey={result.resetKey} loadingMore={loadingMore === 'next'} onNearEdge={loadMore} onFirstVisible={setFirstVisible} />
         ) : !pending && (
           <div className="results-state">
             <EmptyState title={hasQuery ? 'Sonuç bulunamadı' : 'Dosya ve klasör ara'}
@@ -468,10 +635,9 @@ export function App() {
       </section>
 
       <footer className="workspace-footer">
-        {totalPages > 1 && result && !visibleError && (
-          <Pagination count={totalPages} page={result.page} onPageChange={changePage} />
+        {totalPages >= jumperMinPages && result && !visibleError && (
+          <PageJumper page={visiblePage} count={totalPages} onJump={jumpToPage} />
         )}
-        <span className="key-hint"><kbd><ArrowUp size={12} /></kbd><kbd><ArrowDown size={12} /></kbd> Gezin <kbd>Enter</kbd> Aç</span>
       </footer>
       {menu && result?.items.some(item => item.path === menu.item.path) && (
         <ContextMenuPopup label="Dosya işlemleri" focusFirst={Boolean(menu.position.anchored)} position={menu.position} anchor={menu.anchor}
