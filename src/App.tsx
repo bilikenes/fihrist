@@ -4,6 +4,7 @@ import { Check, ChevronLeft, ChevronRight, Download, ExternalLink, File, Folder,
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, ContextMenuPopup, EmptyState, IconButton, InlineAlert, TextField } from './motionform'
+import { SettingsMenu } from './Settings'
 import { TitleBar } from './TitleBar'
 import { updateLabel, useUpdater } from './updater'
 import logo from './assets/logo.png?inline'
@@ -586,6 +587,7 @@ export function App() {
           <span className="engine-status" data-engine={engineState(engine)} role="status">
             <span aria-hidden="true" />{engineLabel(engine)}
           </span>
+          <SettingsMenu updater={updater} inTauri={inTauri} />
         </div>
       </header>
 

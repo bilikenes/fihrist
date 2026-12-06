@@ -13,6 +13,7 @@ mod engine;
 mod index;
 mod query;
 mod journal;
+mod settings;
 mod windows_shell;
 
 use engine::{Engine, EngineStatus, SearchError, SearchPage};
@@ -22,7 +23,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent};
-use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+use tauri_plugin_global_shortcut::ShortcutState;
 
 static STARTED: OnceLock<Instant> = OnceLock::new();
 
@@ -143,11 +144,9 @@ pub fn run() {
         .setup(|app| {
             let cache = app.path().app_local_data_dir()?.join("index.bin");
             app.manage(Engine::start(cache));
-            background::create_tray(app.handle())?;
+            let quick_item = background::create_tray(app.handle())?;
             // Kısayol başka bir uygulamada kayıtlıysa uygulama yine açılır, yalnızca kısayol çalışmaz.
-            if let Err(error) = app.global_shortcut().register(background::QUICK_SHORTCUT) {
-                trace!("quick search shortcut not registered: {error}");
-            }
+            settings::init(app.handle(), quick_item);
             #[cfg(not(debug_assertions))]
             background::enable_autostart_once(app.handle());
             if !std::env::args().any(|arg| arg == background::HIDDEN_ARG) {
@@ -173,7 +172,10 @@ pub fn run() {
             open_result,
             copy_result_text,
             hide_quick_search,
-            open_in_main
+            open_in_main,
+            settings::get_app_settings,
+            settings::set_autostart,
+            settings::set_quick_shortcut
         ])
         .build(tauri::generate_context!())
         .expect("Fihrist başlatılamadı")

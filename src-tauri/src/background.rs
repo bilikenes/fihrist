@@ -9,8 +9,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-pub const QUICK_SHORTCUT: &str = "ctrl+alt+space";
-const QUICK_SHORTCUT_LABEL: &str = "Ctrl+Alt+Space";
+pub const TRAY_ID: &str = "fihrist";
 /// Windows açılışında başlatılan kopya bu argümanla gelir ve pencere açmadan tepsiye iner.
 pub const HIDDEN_ARG: &str = "--hidden";
 
@@ -59,15 +58,16 @@ fn place_on_active_monitor(app: &AppHandle, window: &WebviewWindow) {
     let _ = window.set_position(PhysicalPosition::new(x, y));
 }
 
-pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+/// Dönen "Hızlı arama" satırının metni, kısayol değişince `settings` tarafından güncellenir.
+pub fn create_tray(app: &AppHandle) -> tauri::Result<MenuItem<tauri::Wry>> {
     let open = MenuItem::with_id(app, "open", "Fihrist'i aç", true, None::<&str>)?;
     // Sekmeden sonrası Windows menüsünde sağa yaslı kısayol metni olarak görünür.
-    let quick = MenuItem::with_id(app, "quick", format!("Hızlı arama\t{QUICK_SHORTCUT_LABEL}"), true, None::<&str>)?;
+    let quick = MenuItem::with_id(app, "quick", "Hızlı arama", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &quick, &PredefinedMenuItem::separator(app)?, &quit])?;
 
-    let mut builder = TrayIconBuilder::with_id("fihrist")
-        .tooltip(format!("Fihrist · Hızlı arama: {QUICK_SHORTCUT_LABEL}"))
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("Fihrist")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -85,7 +85,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         builder = builder.icon(icon.clone());
     }
     builder.build(app)?;
-    Ok(())
+    Ok(quick)
 }
 
 /// Windows ile başlamayı yalnızca ilk kurulumda açar; kullanıcı sonradan kapatırsa geri açmaz.
