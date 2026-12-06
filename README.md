@@ -90,7 +90,7 @@ gravür diliyle hazırlanmıştır.
 
 ## Lisans
 
-Üçüncü taraf bileşenlerin lisansları için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasına bak.
+[MIT](LICENSE) © 2026 Enes Bilik. Üçüncü taraf bileşenlerin lisansları için [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasına bak.
 
 ---
 
