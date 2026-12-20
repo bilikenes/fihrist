@@ -14,6 +14,7 @@ type SearchResult = { name: string; path: string; isFolder: boolean }
 type SearchPage = { items: SearchResult[]; total: number }
 type Chunk = { page: number; items: SearchResult[] }
 type LoadedResults = { query: string; total: number; chunks: Chunk[]; items: SearchResult[]; resetKey: number }
+type ExtensionCount = { extension: string; count: number }
 type Edge = 'next' | 'prev'
 type EngineStatus = { ready: boolean; phase: 'loading' | 'scanning' | 'updating' | 'idle'; items: number }
 type MenuPosition = { x: number; y: number; anchored?: boolean; upperY?: number }
@@ -225,6 +226,85 @@ const ResultList = memo(function ResultList({ items, selectedPath, keyboardFocus
   )
 })
 
+function ExtensionFilter({ extensions, active, onChoose }: {
+  extensions: ExtensionCount[]
+  active: string | null
+  onChoose: (extension: string | null) => void
+}) {
+  // Seçili uzantı, aramayı daralttıktan sonra listede olmasa da görünür kalır.
+  const list = active && !extensions.some(item => item.extension === active)
+    ? [{ extension: active, count: 0 }, ...extensions]
+    : extensions
+  const scroller = useRef<HTMLDivElement>(null)
+  // Fare tekeri dikey döner; çip satırını yatay kaydırsın.
+  useEffect(() => {
+    const element = scroller.current
+    if (!element) return
+    function onWheel(event: WheelEvent) {
+      if (!element || element.scrollWidth <= element.clientWidth) return
+      event.preventDefault()
+      element.scrollLeft += event.deltaX || event.deltaY
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+
+    // Sürükleyerek kaydırma; sürükleme sonundaki tıklama çipi seçmesin.
+    let drag: { x: number; left: number; id: number; moved: boolean } | null = null
+    function onDown(event: PointerEvent) {
+      if (event.button !== 0 || event.pointerType !== 'mouse') return
+      drag = { x: event.clientX, left: element!.scrollLeft, id: event.pointerId, moved: false }
+    }
+    function onMove(event: PointerEvent) {
+      if (!drag || !element) return
+      const distance = event.clientX - drag.x
+      if (!drag.moved && Math.abs(distance) < 5) return
+      if (!drag.moved) {
+        drag.moved = true
+        element.setPointerCapture(drag.id)
+        element.dataset.dragging = ''
+      }
+      element.scrollLeft = drag.left - distance
+    }
+    function onUp() {
+      if (!drag || !element) return
+      if (drag.moved) {
+        delete element.dataset.dragging
+        const stop = (event: Event) => event.stopPropagation()
+        element.addEventListener('click', stop, { capture: true, once: true })
+        window.setTimeout(() => element.removeEventListener('click', stop, true), 0)
+      }
+      drag = null
+    }
+    element.addEventListener('pointerdown', onDown)
+    element.addEventListener('pointermove', onMove)
+    element.addEventListener('pointerup', onUp)
+    element.addEventListener('pointercancel', onUp)
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      element.removeEventListener('pointerdown', onDown)
+      element.removeEventListener('pointermove', onMove)
+      element.removeEventListener('pointerup', onUp)
+      element.removeEventListener('pointercancel', onUp)
+    }
+  }, [])
+  return (
+    <div className="ext-filter" role="group" aria-label="Uzantıya göre süz">
+      <span className="ext-filter-label">Uzantı</span>
+      <div className="ext-filter-list" ref={scroller}>
+        <button type="button" className="ext-chip" aria-pressed={active === null}
+          onMouseDown={event => event.preventDefault()} onClick={() => onChoose(null)}>Tümü</button>
+        {list.map(item => (
+          <button type="button" key={item.extension} className="ext-chip" aria-pressed={active === item.extension}
+            title={item.count ? `${numberFormat.format(item.count)} dosya` : undefined}
+            onMouseDown={event => event.preventDefault()}
+            onClick={() => onChoose(active === item.extension ? null : item.extension)}>
+            .{item.extension}{item.count > 0 && <span className="ext-chip-count">{numberFormat.format(item.count)}</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function PageJumper({ page, count, onJump }: { page: number; count: number; onJump: (page: number) => void }) {
   const [draft, setDraft] = useState<string | null>(null)
 
@@ -294,6 +374,9 @@ export function App() {
   const [feedback, setFeedback] = useState<CopyFeedback | null>(null)
   const [menu, setMenu] = useState<ResultMenu | null>(null)
   const [pending, setPending] = useState(false)
+  // Uzantı süzgeci: sorguya `ext:xxx` ekler. Seçenekler, süzgeçsiz sorgunun sonuçlarından gelir.
+  const [extension, setExtension] = useState<string | null>(null)
+  const [extensions, setExtensions] = useState<ExtensionCount[]>([])
   const searchBox = useRef<HTMLDivElement>(null)
   const generation = useRef(0)
   const displayedQuery = useRef('')
@@ -304,6 +387,7 @@ export function App() {
   latestResult.current = result
 
   const hasQuery = Boolean(query.trim())
+  const fullQuery = extension && hasQuery ? `${query} ext:${extension}` : query
   const selectedIndex = Math.max(0, result?.items.findIndex(item => item.path === selectedPath) ?? 0)
   const selected = result?.items[selectedIndex]
   const activeId = selected ? `result-${selectedIndex}` : undefined
@@ -349,15 +433,15 @@ export function App() {
     let current = true
     const timer = window.setTimeout(async () => {
       try {
-        const data = await invoke<SearchPage>('search', { query, offset: (startPage - 1) * pageSize, limit: pageSize })
+        const data = await invoke<SearchPage>('search', { query: fullQuery, offset: (startPage - 1) * pageSize, limit: pageSize })
         if (!current || generation.current !== request) return
         if (startPage > 1 && !data.items.length && data.total <= (startPage - 1) * pageSize) {
           setStartPage(Math.max(1, Math.ceil(data.total / pageSize)))
           return
         }
-        const searchChanged = displayedQuery.current !== query
-        displayedQuery.current = query
-        setResult({ query, total: data.total, chunks: [{ page: startPage, items: data.items }], items: data.items, resetKey: request })
+        const searchChanged = displayedQuery.current !== fullQuery
+        displayedQuery.current = fullQuery
+        setResult({ query: fullQuery, total: data.total, chunks: [{ page: startPage, items: data.items }], items: data.items, resetKey: request })
         setFirstVisible(0)
         setJumpTarget(null)
         setSelectedPath(previous => data.items.some(item => item.path === previous) ? previous : null)
@@ -366,7 +450,7 @@ export function App() {
       } catch (error) {
         if (!current || generation.current !== request) return
         if (error === 'indexing') {
-          displayedQuery.current = query
+          displayedQuery.current = fullQuery
           setResult(null)
           setWaitingForIndex(true)
         } else {
@@ -375,12 +459,30 @@ export function App() {
         setJumpTarget(null)
         setPending(false)
       }
-    }, displayedQuery.current === query ? 0 : searchDelay)
+    }, displayedQuery.current === fullQuery ? 0 : searchDelay)
     return () => {
       current = false
       window.clearTimeout(timer)
     }
-  }, [hasQuery, startPage, query, retry])
+  }, [hasQuery, startPage, fullQuery, retry])
+
+  // Aramadaki dosyaların uzantıları (süzgeç seçilmiş olsa da hepsi görünsün diye süzgeçsiz sorgudan).
+  useEffect(() => {
+    if (!inTauri || !hasQuery) {
+      setExtensions([])
+      return
+    }
+    let current = true
+    const timer = window.setTimeout(() => {
+      invoke<ExtensionCount[]>('extensions', { query }).then(list => {
+        if (current) setExtensions(list)
+      }).catch(() => {})
+    }, searchDelay)
+    return () => {
+      current = false
+      window.clearTimeout(timer)
+    }
+  }, [hasQuery, query, retry])
 
   // Kaydırırken listenin altına (ya da sayfa atlandıysa üstüne) bir sayfa daha ekler.
   const loadMore = useCallback(async (edge: Edge) => {
@@ -436,6 +538,7 @@ export function App() {
     prepareRequest(willSearch)
     if (!willSearch) {
       displayedQuery.current = ''
+      setExtension(null)
       setResult(null)
       setSelectedPath(null)
       setKeyboardFocus(false)
@@ -462,8 +565,17 @@ export function App() {
     return () => { disposed = true; off?.() }
   }, [focusSearch])
 
+  function chooseExtension(value: string | null) {
+    if (value === extension) return
+    prepareRequest(hasQuery)
+    setStartPage(1)
+    setJumpTarget(null)
+    setExtension(value)
+    focusSearch()
+  }
+
   function jumpToPage(value: number) {
-    if (!result || result.query !== query || pending) return
+    if (!result || result.query !== fullQuery || pending) return
     focusSearch()
     // Sayfa zaten listede yüklüyse oraya kaydır, değilse listeyi o sayfadan yeniden başlat.
     let index = 0
@@ -604,6 +716,9 @@ export function App() {
             focusSearch()
           }} />}
         </div>
+        {hasQuery && (extensions.length > 1 || extension) && (
+          <ExtensionFilter extensions={extensions} active={extension} onChoose={chooseExtension} />
+        )}
       </section>
 
       <section className="results-panel" aria-label="Arama sonuçları" aria-busy={pending}>

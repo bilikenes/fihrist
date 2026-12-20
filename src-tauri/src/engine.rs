@@ -65,6 +65,17 @@ pub struct SearchResult {
 }
 
 #[derive(Debug, Serialize)]
+pub struct ExtensionCount {
+    pub extension: String,
+    pub count: u32,
+}
+
+/// Most extensions offered as filters for one search.
+const MAX_EXTENSIONS: usize = 30;
+/// Recent queries whose results are kept.
+const CACHED_QUERIES: usize = 3;
+
+#[derive(Debug, Serialize)]
 pub struct SearchPage {
     pub items: Vec<SearchResult>,
     pub total: u32,
@@ -117,7 +128,7 @@ pub struct Engine {
     progress: AtomicU64,
     /// While a scan or catch-up runs, watcher changes are also queued here and replayed after.
     replay: Mutex<Option<Vec<PathBuf>>>,
-    cached: Mutex<Option<Cached>>,
+    cached: Mutex<Vec<Cached>>,
     cache_file: PathBuf,
     roots: Vec<(String, PathBuf)>,
 }
@@ -132,7 +143,7 @@ impl Engine {
             phase: AtomicU8::new(LOADING),
             progress: AtomicU64::new(0),
             replay: Mutex::new(Some(Vec::new())),
-            cached: Mutex::new(None),
+            cached: Mutex::new(Vec::new()),
             cache_file,
             roots: local_drives(),
         });
@@ -182,29 +193,35 @@ impl Engine {
         }
     }
 
-    pub fn search(&self, text: &str, offset: u32, limit: u32) -> Result<SearchPage, SearchError> {
-        if text.contains('\0') || text.encode_utf16().count() > 4096 {
-            return Err(SearchError::InvalidQuery);
-        }
+    /// The file extensions among the matches of `text`, most common first.
+    pub fn extensions(&self, text: &str) -> Result<Vec<ExtensionCount>, SearchError> {
         let guard = self.index.read().map_err(|_| SearchError::QueryFailed)?;
         let index = guard.as_ref().ok_or(SearchError::Indexing)?;
-        let generation = self.generation.load(Ordering::Relaxed);
-
-        let reuse = self.cached.lock().map_err(|_| SearchError::QueryFailed)?.as_ref().and_then(
-            |cached| (cached.query == text && cached.generation == generation).then(|| Arc::clone(&cached.ids)),
-        );
-        let ids = match reuse {
-            Some(ids) => ids,
-            None => {
-                let ids = Arc::new(run(index, &Query::parse(text)));
-                *self.cached.lock().map_err(|_| SearchError::QueryFailed)? = Some(Cached {
-                    query: text.to_owned(),
-                    generation,
-                    ids: Arc::clone(&ids),
-                });
-                ids
+        let ids = self.matches(index, text)?;
+        let mut counts: HashMap<String, u32> = HashMap::new();
+        for &id in ids.iter() {
+            if index.is_folder(id) {
+                continue;
             }
-        };
+            if let Some((stem, ext)) = index.name(id).rsplit_once('.')
+                && !stem.is_empty()
+                && !ext.is_empty()
+                && ext.len() <= 16
+            {
+                *counts.entry(ext.to_lowercase()).or_default() += 1;
+            }
+        }
+        let mut list: Vec<ExtensionCount> =
+            counts.into_iter().map(|(extension, count)| ExtensionCount { extension, count }).collect();
+        list.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.extension.cmp(&b.extension)));
+        list.truncate(MAX_EXTENSIONS);
+        Ok(list)
+    }
+
+    pub fn search(&self, text: &str, offset: u32, limit: u32) -> Result<SearchPage, SearchError> {
+        let guard = self.index.read().map_err(|_| SearchError::QueryFailed)?;
+        let index = guard.as_ref().ok_or(SearchError::Indexing)?;
+        let ids = self.matches(index, text)?;
 
         let start = (offset as usize).min(ids.len());
         let end = (start + limit.clamp(1, 100) as usize).min(ids.len());
@@ -217,6 +234,32 @@ impl Engine {
             })
             .collect();
         Ok(SearchPage { items, total: ids.len().min(u32::MAX as usize) as u32 })
+    }
+
+    /// Matching ids in display order; the last query's result is reused until the index changes.
+    fn matches(&self, index: &Index, text: &str) -> Result<Arc<Vec<u32>>, SearchError> {
+        if text.contains('\0') || text.encode_utf16().count() > 4096 {
+            return Err(SearchError::InvalidQuery);
+        }
+        let generation = self.generation.load(Ordering::Relaxed);
+
+        let reuse = self.cached.lock().map_err(|_| SearchError::QueryFailed)?.iter().find_map(
+            |cached| (cached.query == text && cached.generation == generation).then(|| Arc::clone(&cached.ids)),
+        );
+        Ok(match reuse {
+            Some(ids) => ids,
+            None => {
+                let ids = Arc::new(run(index, &Query::parse(text)));
+                let mut cache = self.cached.lock().map_err(|_| SearchError::QueryFailed)?;
+                cache.retain(|cached| cached.generation == generation && cached.query != text);
+                // Küçük bir önbellek: ad araması ile uzantı süzgeçli hali birbirini silmesin.
+                if cache.len() >= CACHED_QUERIES {
+                    cache.remove(0);
+                }
+                cache.push(Cached { query: text.to_owned(), generation, ids: Arc::clone(&ids) });
+                ids
+            }
+        })
     }
 
     fn busy(&self) -> bool {
@@ -740,6 +783,39 @@ mod tests {
         assert_eq!(paths_below(guard.as_ref().unwrap(), &root), paths_below(&index_of(&root), &root));
         drop(guard);
         fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn extensions_are_counted_among_matches() {
+        let engine = Engine {
+            index: RwLock::new(None),
+            generation: AtomicU64::new(0),
+            saved: AtomicU64::new(0),
+            checkpoints_moved: AtomicBool::new(false),
+            phase: AtomicU8::new(IDLE),
+            progress: AtomicU64::new(0),
+            replay: Mutex::new(None),
+            cached: Mutex::new(Vec::new()),
+            cache_file: PathBuf::new(),
+            roots: Vec::new(),
+        };
+        let mut index = Index::default();
+        for (path, kind) in [
+            (r"Z:\a.pdf", Kind::FILE),
+            (r"Z:\ab.PDF", Kind::FILE),
+            (r"Z:\k\a.docx", Kind::FILE),
+            (r"Z:\a.d", Kind::FOLDER),
+            (r"Z:\a", Kind::FILE),
+            (r"Z:\b.txt", Kind::FILE),
+        ] {
+            index.ensure(Path::new(path), kind);
+        }
+        *engine.index.write().unwrap() = Some(index);
+        let list = engine.extensions("a").unwrap();
+        let pairs: Vec<_> = list.iter().map(|e| (e.extension.as_str(), e.count)).collect();
+        assert_eq!(pairs, [("pdf", 2), ("docx", 1)]);
+        assert_eq!(engine.search("a ext:docx", 0, 10).unwrap().total, 1);
+        assert_eq!(engine.search("a", 0, 10).unwrap().total, 5);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 .workspace {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto auto minmax(0, 1fr) auto;
   gap: 16px;
   height: calc(100dvh - var(--titlebar-h));
@@ -172,3 +173,40 @@
 .titlebar-btn.is-close:hover { background: #e5484d; color: #fff; }
 :root { --titlebar-h: 0px; }
 :root[data-native] { --titlebar-h: 36px; }
+
+/* Uzantı süzgeci: arama kutusunun altında tek satır, taşarsa yatay kayar. */
+.ext-filter { display: flex; align-items: center; gap: 10px; margin-top: 10px; min-width: 0; }
+.ext-filter-label { flex: none; color: var(--mf-faint); font-size: 12px; font-weight: 700; }
+.ext-filter-list {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.ext-filter-list::-webkit-scrollbar { display: none; }
+.ext-filter-list[data-dragging] { cursor: grabbing; user-select: none; }
+.ext-filter-list[data-dragging] .ext-chip { cursor: grabbing; }
+.ext-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--mf-line);
+  border-radius: 999px;
+  background: none;
+  color: var(--mf-muted);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.ext-chip:hover { background: var(--mf-raised); color: var(--mf-fg); }
+.ext-chip:focus-visible { outline: 2px solid var(--mf-focus-stroke); outline-offset: 2px; }
+.ext-chip[aria-pressed='true'] { background: var(--mf-fg); border-color: var(--mf-fg); color: var(--mf-bg); }
+.ext-chip-count { color: var(--mf-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.ext-chip[aria-pressed='true'] .ext-chip-count { color: inherit; opacity: .6; }

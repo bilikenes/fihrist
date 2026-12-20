@@ -16,7 +16,7 @@ mod journal;
 mod settings;
 mod windows_shell;
 
-use engine::{Engine, EngineStatus, SearchError, SearchPage};
+use engine::{Engine, EngineStatus, ExtensionCount, SearchError, SearchPage};
 use std::sync::{
     Arc, OnceLock,
     atomic::{AtomicBool, Ordering},
@@ -72,6 +72,14 @@ async fn search(
     })
     .await
     .map_err(|_| SearchError::QueryFailed)?
+}
+
+#[tauri::command]
+async fn extensions(engine: State<'_, Arc<Engine>>, query: String) -> Result<Vec<ExtensionCount>, SearchError> {
+    let engine = Arc::clone(engine.inner());
+    tauri::async_runtime::spawn_blocking(move || engine.extensions(&query))
+        .await
+        .map_err(|_| SearchError::QueryFailed)?
 }
 
 #[tauri::command]
@@ -169,6 +177,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             engine_status,
             search,
+            extensions,
             open_result,
             copy_result_text,
             hide_quick_search,
